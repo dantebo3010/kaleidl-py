@@ -866,7 +866,12 @@ def resolve_message(value: str, bindings: dict, depth: int = 0) -> str:
             if inner.startswith("$"):
                 name = inner[1:].strip()
                 v = bindings.get(name)
-                out.append("{" + name + "}" if v is None else str(v))
+                if v is not None:
+                    out.append(str(v))
+                elif name in FLUENT_VARS:
+                    out.append("")
+                else:
+                    out.append("{$" + name + "}")
             else:
                 ref = message_table(bindings).get(inner)
                 if ref is None:
