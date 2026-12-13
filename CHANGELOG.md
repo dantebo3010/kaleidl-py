@@ -4,6 +4,25 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project does not tag releases; versions are anchored on the version-bump commits.
 
+## [0.1.15] - 2026-12-13
+
+- Changed: the Fluent catalog semantics aligned with the core
+  (metanorma/docs#25) — an unknown variable renders the sigil literal
+  `{$name}`, the labeller bindings (`n`, `pn`, `parent`, `self`) render
+  empty when unbound — in the pure engine, and natively through the
+  re-pinned kaleidl-rs `c81f3f7` (0.1.15).
+
+## [0.1.14] - 2026-12-12
+
+- Added: `ChineseLedgerFinancialNumericSequence` (metanorma/docs#23), the
+  financial-instrument form of the Chinese ledger numerals — 10 壹拾,
+  11 壹拾壹, 105 壹佰零伍, 1010 壹仟零壹拾 — pure and native, over the
+  10^4-group CJK composer with the `mandatory_unit_on_tens` and
+  `zero_on_empty_position` flags; the 万/亿 group lift also fixes a
+  latent panic every CJK form had at ≥ 10000.
+- Changed: vectors at v0.1.4 (the ledger-financial set); the native
+  engine pinned to kaleidl-rs bdcf7b4.
+
 ## [0.1.12] - 2026-12-12
 
 - Added: the fourteen amended sequences (metanorma/docs#16/#17 rulings; mirroring the core) — the three enclosed families (circled, parenthesized, circled CJK), the seven positional digit mappings, the Armenian, Georgian and Ethiopic letter-numeral traditions and the Chinese ledger numerals — pure and native paths.
