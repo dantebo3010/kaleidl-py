@@ -37,6 +37,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import NamedTuple
 
 import yaml
 
@@ -72,6 +73,26 @@ HEBREW = [
     "א", "ב", "ג", "ד", "ה", "ו", "ז", "ח", "ט", "י", "כ", "ל", "מ", "נ",
     "ס", "ע", "פ", "צ", "ק", "ר", "ש", "ת",
 ]
+KATAKANA_IROHA = [
+    "イ", "ロ", "ハ", "ニ", "ホ", "ヘ", "ト", "チ", "リ", "ヌ", "ル", "ヲ",
+    "ワ", "カ", "ヨ", "タ", "レ", "ソ", "ツ", "ネ", "ナ", "ラ", "ム", "ウ",
+    "ヰ", "ノ", "オ", "ク", "ヤ", "マ", "ケ", "フ", "コ", "エ", "テ", "ア",
+    "サ", "キ", "ユ", "メ", "ミ", "シ", "ヱ", "ヒ", "モ", "セ", "ス",
+]
+KATAKANA = [
+    "ア", "イ", "ウ", "エ", "オ", "カ", "キ", "ク", "ケ", "コ", "サ", "シ",
+    "ス", "セ", "ソ", "タ", "チ", "ツ", "テ", "ト", "ナ", "ニ", "ヌ", "ネ",
+    "ノ", "ハ", "ヒ", "フ", "ヘ", "ホ", "マ", "ミ", "ム", "メ", "モ", "ヤ",
+    "ユ", "ヨ", "ラ", "リ", "ル", "レ", "ロ", "ワ", "ヲ", "ン",
+]
+HANGUL = [
+    "가", "나", "다", "라", "마", "바", "사", "아", "자", "차", "카", "타",
+    "파", "하",
+]
+ARABIC_ABJAD = [
+    "أ", "ب", "ج", "د", "ه", "و", "ز", "ح", "ط", "ي", "ك", "ل", "م", "ن",
+    "س", "ع", "ف", "ص", "ق", "ر", "ش", "ت", "ث", "خ", "ذ", "ض", "ظ", "غ",
+]
 
 
 def _numeric_spec(fmt):
@@ -81,10 +102,12 @@ def _numeric_spec(fmt):
 
 
 # The default sequences required of a LADL-compliant runtime (MN 112
-# "NumericSequence"); built fresh on each lookup — the thirty MN 112
+# "NumericSequence"); built fresh on each lookup — the thirty-four MN 112
 # default sequences by instance name. Fifteen come from the published
 # spec; the enclosed, positional, letter-numeral and ledger families from
-# its sequences amendment.
+# its sequences amendment; the four national-standards character
+# sequences (the iroha and gojuon katakana, hangul and the Arabic abjad)
+# from the i18n/l10n alignment.
 BUILTIN_SEQUENCE_SPECS = {
     "DecimalNumericSequence": _numeric_spec("decimal"),
     "ArabicNumericSequence": _numeric_spec("arabic_indic"),
@@ -146,6 +169,26 @@ BUILTIN_SEQUENCE_SPECS = {
     "HebrewNumericSequence": (
         "CharacterSequence",
         {"characters": list(HEBREW), "expansion_rule": "prepend_prefix"},
+    ),
+    # The national-standards character sequences: the Japanese iroha and
+    # gojuon orderings, the Korean alphabet and the Arabic abjad.
+    "KatakanaIrohaCharacterSequence": (
+        "CharacterSequence",
+        {"characters": list(KATAKANA_IROHA), "expansion_rule": "prepend_prefix"},
+    ),
+    "KatakanaCharacterSequence": (
+        "CharacterSequence",
+        {"characters": list(KATAKANA), "expansion_rule": "prepend_prefix"},
+    ),
+    "HangulCharacterSequence": (
+        "CharacterSequence",
+        {"characters": list(HANGUL), "expansion_rule": "prepend_prefix"},
+    ),
+    # The Arabic abjad is written right to left.
+    "ArabicAbjadCharacterSequence": (
+        "CharacterSequence",
+        {"characters": list(ARABIC_ABJAD), "expansion_rule": "prepend_prefix",
+         "char_direction": "rtl"},
     ),
 }
 
@@ -832,17 +875,137 @@ PLACEHOLDER = re.compile(r"%pn|%parent|%self|%n|\{([A-Za-z][A-Za-z0-9_]*)\}")
 
 # Label catalog values are Fluent message patterns (metanorma/
 # fluent-min semantics): `{ $var }` placeables bind from the labeller
-# bindings, `{ message }` references resolve within the catalog
+# bindings, `{ $var -> [key] pattern *[default] pattern }` selects by
+# exact match, `{ message }` references resolve within the catalog
 # (default vocabulary + host labels), depth is bounded, and a missing
-# variable renders as its own literal `{ name }`.
+# variable renders as its own literal `{$name}`.
 FLUENT_MAX_DEPTH = 5
 FLUENT_VARS = ("n", "pn", "parent", "self")
+# A select expression separates its target from its variants.
+FLUENT_SELECTOR_ARROW = "->"
+# The whitespace a select expression skips between its variants.
+FLUENT_SELECTOR_SPACE = " \t\n\r\f"
+
+
+class _SelectorVariant(NamedTuple):
+    """One variant of a Fluent select expression: its key, the default
+    star, and the pattern it selects."""
+
+    is_default: bool
+    key: str
+    pattern: str
 
 
 def message_table(bindings: dict) -> dict:
     table = dict(LABEL_VOCABULARY)
     table.update(bindings.get("labels") or {})
     return table
+
+
+def _find_matching_brace(value: str, open_index: int) -> int | None:
+    """The index of the brace closing the one at `open_index`, counting
+    depth so the braces of a nested placeable are skipped; None when the
+    brace is unclosed. A backslash escapes a following brace or
+    backslash."""
+    depth = 0
+    i = open_index
+    while i < len(value):
+        char = value[i]
+        if char == "\\" and i + 1 < len(value) and value[i + 1] in "{}\\":
+            i += 2
+            continue
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return None
+
+
+def _variant_pattern_end(source: str, start: int) -> int:
+    """Where the variant pattern starting at `start` ends: the next
+    variant key at brace depth zero (a `[key]`, or the `*` of a
+    `*[default]`), or the end of the select expression — so a nested
+    placeable's keys stay inside the pattern that holds them."""
+    brace_depth = 0
+    i = start
+    while i < len(source):
+        char = source[i]
+        if char == "\\" and i + 1 < len(source):
+            i += 2
+            continue
+        if char == "{":
+            brace_depth += 1
+        elif char == "}":
+            brace_depth = max(brace_depth - 1, 0)
+        elif brace_depth == 0 and (
+            char == "["
+            or (char == "*" and i + 1 < len(source) and source[i + 1] == "[")
+        ):
+            break
+        i += 1
+    return i
+
+
+def _selector_variants(source: str) -> list[_SelectorVariant]:
+    """The variants of a select expression, in written order."""
+    variants: list[_SelectorVariant] = []
+    i = 0
+    while i < len(source):
+        while i < len(source) and source[i] in FLUENT_SELECTOR_SPACE:
+            i += 1
+        if i >= len(source):
+            break
+        is_default = source[i] == "*"
+        if is_default:
+            i += 1
+        if i >= len(source) or source[i] != "[":
+            raise ResolutionError(
+                "expected '[' in Fluent selector variant near "
+                f"{source[i:]!r}"
+            )
+        close_bracket = source.find("]", i + 1)
+        if close_bracket < 0:
+            raise ResolutionError("unclosed '[' in Fluent selector")
+        key = source[i + 1:close_bracket].strip()
+        pattern_start = close_bracket + 1
+        pattern_end = _variant_pattern_end(source, pattern_start)
+        variants.append(
+            _SelectorVariant(
+                is_default, key, source[pattern_start:pattern_end].strip()
+            )
+        )
+        i = pattern_end
+    return variants
+
+
+def _resolve_selector(inner: str, bindings: dict, depth: int) -> str:
+    """A Fluent select expression — `{ $var -> [key] pattern *[default]
+    pattern }` — resolved by exact match: the variant whose key equals
+    the variable's value, else the default variant. An unbound variable
+    matches the empty key."""
+    lhs, arrow, rhs = inner.partition(FLUENT_SELECTOR_ARROW)
+    if not arrow:
+        raise ResolutionError(f"malformed Fluent selector {inner!r}")
+    target = lhs.strip()
+    if not target.startswith("$"):
+        raise ResolutionError(
+            f"selector target must be a $variable: {lhs!r}"
+        )
+    name = target[1:].strip()
+    bound = bindings.get(name)
+    key = "" if bound is None else str(bound)
+    variants = _selector_variants(rhs)
+    chosen = next((v for v in variants if v.key == key), None)
+    if chosen is None:
+        chosen = next((v for v in variants if v.is_default), None)
+    if chosen is None:
+        raise ResolutionError(
+            "Fluent selector has no matching or default variant"
+        )
+    return resolve_message(chosen.pattern, bindings, depth + 1)
 
 
 def resolve_message(value: str, bindings: dict, depth: int = 0) -> str:
@@ -857,13 +1020,15 @@ def resolve_message(value: str, bindings: dict, depth: int = 0) -> str:
             i += 2
             continue
         if ch == "{":
-            end = value.find("}", i)
-            if end < 0:
+            end = _find_matching_brace(value, i)
+            if end is None:
                 out.append(ch)
                 i += 1
                 continue
             inner = value[i + 1:end].strip()
-            if inner.startswith("$"):
+            if FLUENT_SELECTOR_ARROW in inner:
+                out.append(_resolve_selector(inner, bindings, depth))
+            elif inner.startswith("$"):
                 name = inner[1:].strip()
                 v = bindings.get(name)
                 if v is not None:
