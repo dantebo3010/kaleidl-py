@@ -995,7 +995,7 @@ def _resolve_selector(inner: str, bindings: dict, depth: int) -> str:
             f"selector target must be a $variable: {lhs!r}"
         )
     name = target[1:].strip()
-    bound = bindings.get(name)
+    bound = bindings.get(name) if name in FLUENT_VARS else None
     key = "" if bound is None else str(bound)
     variants = _selector_variants(rhs)
     chosen = next((v for v in variants if v.key == key), None)
@@ -1015,7 +1015,7 @@ def resolve_message(value: str, bindings: dict, depth: int = 0) -> str:
     i = 0
     while i < len(value):
         ch = value[i]
-        if ch == "\\" and i + 1 < len(value) and value[i + 1] in "{}\\\"":
+        if ch == "\\" and i + 1 < len(value) and value[i + 1] in "{}\\":
             out.append(value[i + 1])
             i += 2
             continue
@@ -1030,11 +1030,9 @@ def resolve_message(value: str, bindings: dict, depth: int = 0) -> str:
                 out.append(_resolve_selector(inner, bindings, depth))
             elif inner.startswith("$"):
                 name = inner[1:].strip()
-                v = bindings.get(name)
-                if v is not None:
-                    out.append(str(v))
-                elif name in FLUENT_VARS:
-                    out.append("")
+                if name in FLUENT_VARS:
+                    v = bindings.get(name)
+                    out.append("" if v is None else str(v))
                 else:
                     out.append("{$" + name + "}")
             else:

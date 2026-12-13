@@ -315,3 +315,10 @@ def test_the_engine_labels_clauses_through_the_new_sequences(
     sequence, expected
 ):
     assert label_values(sequence, "%n", {}, 3) == expected
+
+
+def test_internal_binding_keys_do_not_leak_and_backslash_quote_stays_literal():
+    assert label_values(
+        "DecimalNumericSequence", "{probe}",
+        {"probe": r"{ $labels } / { $pattern } / \""}, 1,
+    ) == [r"{$labels} / {$pattern} / \""]
