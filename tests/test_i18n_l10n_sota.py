@@ -97,55 +97,63 @@ def test_an_unknown_variable_inside_a_variant_stays_a_literal():
     )
 
 
-def test_an_escaped_brace_is_literal_inside_a_variant():
-    # The escaped braces are text, so the $n they enclose is text too,
-    # and they neither open nor close anything: the select expression
-    # runs to its own closing brace.
+def test_text_escapes_are_literal_in_a_variant():
+    # rhoella's text carries no escape sequences (the backslash is a
+    # literal character): the escaped braces stay backslash-brace, which
+    # unbalances the pattern — a profile parse error, not a silent
+    # literal (MN 112 "Error reporting").
     labels = {"escaped": "{ $n -> [1] one *[other] \\{ $n \\}e } fin"}
-    assert resolve_message("{escaped}", {"n": "2", "labels": labels}) == (
-        "{ $n }e fin"
-    )
+    with pytest.raises(ResolutionError):
+        resolve_message("{escaped}", {"n": "2", "labels": labels})
 
 
 def test_an_escaped_brace_never_opens_a_select_expression():
-    # The leading brace is escaped, so the rest is text — including the
-    # one placeable that is not.
+    # The leading brace is escaped text (the backslash stays): no
+    # select expression opens, and the one real placeable still renders.
     message = "\\{ $n -> [1] 1er *[other] { $n }e }"
-    assert resolve_message(message, catalog("2")) == (
-        "{ $n -> [1] 1er *[other] 2e }"
-    )
+    assert resolve_message(message, catalog("2")) == "\\2e"
 
 
-def test_an_unclosed_placeable_is_literal_text():
-    # No closing brace: the brace is text and nothing inside is resolved.
-    assert resolve_message("{ $n -> [1] 1er", catalog("2")) == (
-        "{ $n -> [1] 1er"
-    )
+def test_an_unclosed_placeable_is_a_profile_parse_error():
+    # No closing brace: rhoella's parse classifies the pattern as junk,
+    # and the catalog contract raises it rather than leaking a broken
+    # pattern into a published label.
+    with pytest.raises(ResolutionError) as raised:
+        resolve_message("{ $n -> [1] 1er", catalog("2"))
+    assert "catalog parse failed" in str(raised.value)
 
 
 @pytest.mark.parametrize(
-    "message,reason",
+    "message",
     [
-        ("{ nombre -> [1] un *[other] des }",
-         "selector target must be a $variable"),
-        ("{ $n -> un *[other] des }",
-         "expected '[' in Fluent selector variant"),
-        ("{ $n -> [un }", "unclosed '[' in Fluent selector"),
+        "{ $n -> un *[other] des }",
+        "{ $n -> [un }",
     ],
 )
-def test_a_malformed_select_expression_is_a_resolution_error(
-    message, reason
-):
+def test_a_malformed_select_expression_is_a_resolution_error(message):
+    # rhoella's parse classifies every malformed shape as junk; the
+    # catalog contract raises it as a profile parse error.
     with pytest.raises(ResolutionError) as raised:
         resolve_message(message, catalog("1"))
-    assert reason in str(raised.value)
+    assert "catalog parse failed" in str(raised.value)
 
 
-def test_a_select_expression_without_a_match_or_default_fails():
-    labels = {"only_first": "{ $n -> [1] 1er }"}
+def test_a_non_dollar_selector_target_is_an_unknown_reference():
+    # A select target must be a $variable: a bare identifier names no
+    # message, and the catalog contract raises the unknown reference
+    # rather than rendering a tolerant default into a published label.
     with pytest.raises(ResolutionError) as raised:
+        resolve_message("{ nombre -> [1] un *[other] des }", catalog("1"))
+    assert "unknown message" in str(raised.value)
+
+
+def test_a_select_expression_without_a_default_arm_is_a_contract_error():
+    # A select expression with no default arm is malformed FTL: rhoella
+    # classifies the message as junk, and the catalog contract surfaces
+    # it as a profile error.
+    labels = {"only_first": "{ $n -> [1] 1er }"}
+    with pytest.raises(ResolutionError):
         resolve_message("{only_first}", {"n": "2", "labels": labels})
-    assert "no matching or default variant" in str(raised.value)
 
 
 # --- the national-standards character sequences ---

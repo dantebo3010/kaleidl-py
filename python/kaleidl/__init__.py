@@ -879,175 +879,106 @@ PLACEHOLDER = re.compile(r"%pn|%parent|%self|%n|\{([A-Za-z][A-Za-z0-9_]*)\}")
 # exact match, `{ message }` references resolve within the catalog
 # (default vocabulary + host labels), depth is bounded, and a missing
 # variable renders as its own literal `{$name}`.
-FLUENT_MAX_DEPTH = 5
-FLUENT_VARS = ("n", "pn", "parent", "self")
-# A select expression separates its target from its variants.
-FLUENT_SELECTOR_ARROW = "->"
-# The whitespace a select expression skips between its variants.
-FLUENT_SELECTOR_SPACE = " \t\n\r\f"
+# Label catalog values are Fluent message patterns resolved by the
+# rhoella engine (metanorma/fluent-min, the fleet's l10n layer):
+# `{ $var }` placeables bind from the labeller bindings, `{ message }`
+# references resolve within the catalog (default vocabulary + host
+# labels), and `{ $var -> [key] ... *[default] ... }` selects by exact
+# match, then the CLDR cardinal plural category of an integer value
+# under the catalog's reserved `_locale` entry (default "en"), then the
+# default arm. A missing variable renders as its own literal `{$name}`;
+# the four labeller variables stay always-bound.
 
 
-class _SelectorVariant(NamedTuple):
-    """One variant of a Fluent select expression: its key, the default
-    star, and the pattern it selects."""
-
-    is_default: bool
-    key: str
-    pattern: str
-
-
-def message_table(bindings: dict) -> dict:
-    table = dict(LABEL_VOCABULARY)
-    table.update(bindings.get("labels") or {})
-    return table
+def _merged_catalog(labels: dict | None) -> dict:
+    """The host labels over the English default vocabulary. The
+    reserved underscore namespace (`_locale` and friends) is metadata,
+    never a message."""
+    merged = dict(LABEL_VOCABULARY)
+    for key, value in (labels or {}).items():
+        if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", key):
+            merged[key] = value
+    return merged
 
 
-def _find_matching_brace(value: str, open_index: int) -> int | None:
-    """The index of the brace closing the one at `open_index`, counting
-    depth so the braces of a nested placeable are skipped; None when the
-    brace is unclosed. A backslash escapes a following brace or
-    backslash."""
-    depth = 0
-    i = open_index
-    while i < len(value):
-        char = value[i]
-        if char == "\\" and i + 1 < len(value) and value[i + 1] in "{}\\":
-            i += 2
-            continue
-        if char == "{":
-            depth += 1
-        elif char == "}":
-            depth -= 1
-            if depth == 0:
-                return i
-        i += 1
-    return None
+def _catalog_source(labels: dict | None, entry: str) -> str:
+    """The catalog as synthesized FTL (`id = pattern`), the pattern's
+    newlines indented as continuation lines, plus the entry pattern
+    under a reserved id. Deterministic order (sorted ids) so parse
+    behavior cannot depend on dict layout."""
+    merged = _merged_catalog(labels)
+    source = ""
+    for message_id in sorted(merged):
+        source += f"{message_id} = {merged[message_id].replace(chr(10), chr(10) + '    ')}\n"
+    source += f"kaleidl_entry = {entry.replace(chr(10), chr(10) + '    ')}\n"
+    return source
 
 
-def _variant_pattern_end(source: str, start: int) -> int:
-    """Where the variant pattern starting at `start` ends: the next
-    variant key at brace depth zero (a `[key]`, or the `*` of a
-    `*[default]`), or the end of the select expression — so a nested
-    placeable's keys stay inside the pattern that holds them."""
-    brace_depth = 0
-    i = start
-    while i < len(source):
-        char = source[i]
-        if char == "\\" and i + 1 < len(source):
-            i += 2
-            continue
-        if char == "{":
-            brace_depth += 1
-        elif char == "}":
-            brace_depth = max(brace_depth - 1, 0)
-        elif brace_depth == 0 and (
-            char == "["
-            or (char == "*" and i + 1 < len(source) and source[i + 1] == "[")
-        ):
-            break
-        i += 1
-    return i
+def _check_catalog(entry_references: list, messages: dict) -> None:
+    """The catalog contract's profile errors, checked before
+    resolution: an unknown message reference, and a reference cycle.
+    rhoella renders both softly (its Fluent-source fallbacks); MN 112
+    raises them. The reference sets are rhoella's own
+    (`Message.references()`) — the engine parses, the contract rules."""
+    stack: list[str] = []
+
+    def visit(refs: list) -> None:
+        for reference in refs:
+            message = messages.get(reference)
+            if message is None:
+                raise ResolutionError(
+                    "catalog message references unknown message "
+                    f"{reference!r}"
+                )
+            if reference in stack:
+                raise ResolutionError(
+                    f"cyclic catalog message reference: {reference}"
+                )
+            stack.append(reference)
+            visit(message.references())
+            stack.pop()
+
+    visit(entry_references)
 
 
-def _selector_variants(source: str) -> list[_SelectorVariant]:
-    """The variants of a select expression, in written order."""
-    variants: list[_SelectorVariant] = []
-    i = 0
-    while i < len(source):
-        while i < len(source) and source[i] in FLUENT_SELECTOR_SPACE:
-            i += 1
-        if i >= len(source):
-            break
-        is_default = source[i] == "*"
-        if is_default:
-            i += 1
-        if i >= len(source) or source[i] != "[":
-            raise ResolutionError(
-                "expected '[' in Fluent selector variant near "
-                f"{source[i:]!r}"
-            )
-        close_bracket = source.find("]", i + 1)
-        if close_bracket < 0:
-            raise ResolutionError("unclosed '[' in Fluent selector")
-        key = source[i + 1:close_bracket].strip()
-        pattern_start = close_bracket + 1
-        pattern_end = _variant_pattern_end(source, pattern_start)
-        variants.append(
-            _SelectorVariant(
-                is_default, key, source[pattern_start:pattern_end].strip()
-            )
-        )
-        i = pattern_end
-    return variants
+def resolve_message(value: str, bindings: dict) -> str:
+    import os
 
+    import rhoella
 
-def _resolve_selector(inner: str, bindings: dict, depth: int) -> str:
-    """A Fluent select expression — `{ $var -> [key] pattern *[default]
-    pattern }` — resolved by exact match: the variant whose key equals
-    the variable's value, else the default variant. An unbound variable
-    matches the empty key."""
-    lhs, arrow, rhs = inner.partition(FLUENT_SELECTOR_ARROW)
-    if not arrow:
-        raise ResolutionError(f"malformed Fluent selector {inner!r}")
-    target = lhs.strip()
-    if not target.startswith("$"):
-        raise ResolutionError(
-            f"selector target must be a $variable: {lhs!r}"
-        )
-    name = target[1:].strip()
-    bound = bindings.get(name) if name in FLUENT_VARS else None
-    key = "" if bound is None else str(bound)
-    variants = _selector_variants(rhs)
-    chosen = next((v for v in variants if v.key == key), None)
-    if chosen is None:
-        chosen = next((v for v in variants if v.is_default), None)
-    if chosen is None:
-        raise ResolutionError(
-            "Fluent selector has no matching or default variant"
-        )
-    return resolve_message(chosen.pattern, bindings, depth + 1)
+    # The rhoella-cldr package's sealed data feeds the CLDR plural
+    # tables: hand its resolved path to the core when the environment
+    # hasn't pointed it anywhere (the loader caches its first
+    # resolution).
+    if not os.environ.get("RHOELLA_CLDR_DATA"):
+        try:
+            from rhoella_cldr import PATH
 
-
-def resolve_message(value: str, bindings: dict, depth: int = 0) -> str:
-    if depth > FLUENT_MAX_DEPTH:
-        raise ResolutionError("catalog message nesting too deep")
-    out: list[str] = []
-    i = 0
-    while i < len(value):
-        ch = value[i]
-        if ch == "\\" and i + 1 < len(value) and value[i + 1] in "{}\\":
-            out.append(value[i + 1])
-            i += 2
-            continue
-        if ch == "{":
-            end = _find_matching_brace(value, i)
-            if end is None:
-                out.append(ch)
-                i += 1
-                continue
-            inner = value[i + 1:end].strip()
-            if FLUENT_SELECTOR_ARROW in inner:
-                out.append(_resolve_selector(inner, bindings, depth))
-            elif inner.startswith("$"):
-                name = inner[1:].strip()
-                if name in FLUENT_VARS:
-                    v = bindings.get(name)
-                    out.append("" if v is None else str(v))
-                else:
-                    out.append("{$" + name + "}")
-            else:
-                ref = message_table(bindings).get(inner)
-                if ref is None:
-                    raise ResolutionError(
-                        "catalog message references unknown message "
-                        f"{inner!r}"
-                    )
-                out.append(resolve_message(ref, bindings, depth + 1))
-            i = end + 1
-            continue
-        out.append(ch)
-        i += 1
-    return "".join(out)
+            os.environ["RHOELLA_CLDR_DATA"] = str(PATH)
+        except ImportError:
+            pass
+    locale = (bindings.get("labels") or {}).get("_locale") or "en"
+    source = _catalog_source(bindings.get("labels"), value)
+    parsed = rhoella.parse(source)
+    messages = {message.id: message for message in parsed}
+    entry = messages.get("kaleidl_entry")
+    if entry is None:
+        # The entry pattern parsed as junk: a malformed catalog value is
+        # a profile parse error (MN 112 "Error reporting"), never a
+        # silent literal.
+        raise ResolutionError("catalog parse failed: malformed Fluent pattern")
+    _check_catalog(entry.references(), messages)
+    bundle = rhoella.Bundle(locale=locale)
+    bundle.add_resource(source)
+    rendered = bundle.format("kaleidl_entry", {
+        "n": bindings.get("n") if bindings.get("n") is not None else "",
+        "pn": bindings.get("pn") if bindings.get("pn") is not None else "",
+        "parent": bindings.get("parent") if bindings.get("parent") is not None else "",
+        "self": bindings.get("self") if bindings.get("self") is not None else "",
+    })
+    if rendered is None:
+        raise ResolutionError("catalog message renders nothing")
+    return rendered
 
 
 def render(pattern: str, bindings: dict) -> str:
