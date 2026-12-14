@@ -15,4 +15,4 @@ pyo3 = { version = "0.30", features = ["extension-module", "abi3-py310"] }
 serde_json = "1"
 # The Rust kaleidl engine, pinned to the kaleidl/kaleidl-rs main rev
 # this distribution was built against for reproducibility.
-kaleidl = { git = "https://github.com/kaleidl/kaleidl-rs", rev = "c81f3f731047827bfe41a3fe86377c96fac11f8c" }
+kaleidl = { git = "https://github.com/kaleidl/kaleidl-rs", rev = "7198304d0b2c1c410fbeb7ff669fb72b460060bf" }
