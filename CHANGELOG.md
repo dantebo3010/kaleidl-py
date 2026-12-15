@@ -4,6 +4,22 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project does not tag releases; versions are anchored on the version-bump commits.
 
+## [0.1.18] - 2026-12-15
+
+- Changed: the pure-Python Fluent catalog layer is the **rhoella engine**
+  (the PyPI `rhoella` package): selectors resolve exact matches first,
+  then the CLDR cardinal plural category of an integer value under the
+  catalog's `_locale` (metanorma/docs#28), then the default arm; the
+  hand-rolled tables and scanners are deleted, and the contract's
+  profile errors read rhoella's parse. `rhoella-cldr` rides along for
+  the sealed plural tables; the native path carries the same engine
+  through the re-pinned kaleidl-rs core.
+- Changed: the catalog nesting bound counts from the entry pattern —
+  a six-message chain renders, a seventh refuses.
+- Changed: vectors at kaleidl/kaleidl-testsuite v0.1.6 (the
+  cldr-plurals-tree set); the native engine pinned to kaleidl-rs
+  8d11f50.
+
 ## [0.1.15] - 2026-12-13
 
 - Changed: the Fluent catalog semantics aligned with the core
