@@ -924,6 +924,8 @@ def _check_catalog(entry_references: list, messages: dict) -> None:
 
     def visit(refs: list) -> None:
         for reference in refs:
+            if len(stack) >= 5:
+                raise ResolutionError("catalog message nesting too deep")
             message = messages.get(reference)
             if message is None:
                 raise ResolutionError(
