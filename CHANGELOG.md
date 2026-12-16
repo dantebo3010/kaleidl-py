@@ -4,6 +4,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project does not tag releases; versions are anchored on the version-bump commits.
 
+## [Unreleased]
+
+- Fixed: the native path resolves `RHOELLA_CLDR_DATA` from the installed
+  `rhoella-cldr` package before delegating to the core (the pure path
+  already did), so a CLDR plural catalog works with the extension
+  installed and no environment configuration.
+- Fixed: the golden parity loop runs the newest vector sets —
+  ledger-financial, i18n-sota and cldr-plurals — and a dedicated
+  CLDR-plurals suite mirrors the core's tests/cldr_plurals.rs.
+
 ## [0.1.18] - 2026-12-15
 
 - Changed: the pure-Python Fluent catalog layer is the **rhoella engine**
