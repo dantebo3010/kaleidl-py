@@ -870,7 +870,7 @@ LABEL_VOCABULARY = {
     "inform_annex": "informative",
 }
 
-PLACEHOLDER = re.compile(r"%pn|%parent|%self|%n|\{([A-Za-z][A-Za-z0-9_]*)\}")
+PLACEHOLDER = re.compile(r"%pn|%parent|%self|%h|%n|\{([A-Za-z][A-Za-z0-9_]*)\}")
 
 
 # Label catalog values are Fluent message patterns (metanorma/
@@ -992,7 +992,7 @@ def resolve_message(value: str, bindings: dict) -> str:
 def render(pattern: str, bindings: dict) -> str:
     def sub(match: re.Match) -> str:
         token = match.group(0)
-        if token in ("%n", "%pn", "%parent", "%self"):
+        if token in ("%n", "%pn", "%h", "%parent", "%self"):
             value = bindings.get(token[1:])
             if value is None:
                 if token in ("%parent", "%self"):
@@ -1523,6 +1523,14 @@ class Engine:
                       scope_association, ancestors) -> Entry:
         parent = self._find_parent_entry(labeller, ancestors)
         parent_hier = parent.hierarchical if parent is not None else None
+        # MN 112 Labeller#hierarchical_separator: the separator written
+        # after the parent entry's labeller value in the hierarchical
+        # path (default "."). A lettered-part labeller declares " ".
+        sep_value = (
+            parent.labeller.properties.get("hierarchical_separator")
+            if parent is not None else None
+        )
+        separator = "." if sep_value is None else str(sep_value)
         if element.number is not None:
             # An explicit number takes no sequence position: it is the
             # element's sequence value verbatim, and an all-digit
@@ -1554,7 +1562,7 @@ class Engine:
             raw_value=raw,
             parent_hier=parent_hier,
             parent_entry=parent,
-            hierarchical=self._join_hierarchical(parent_hier, raw),
+            hierarchical=self._join_hierarchical(parent_hier, raw, separator),
         )
         if scope_association is not None and scope_association["element"] is element:
             scope_association["entry"] = entry
@@ -1637,12 +1645,13 @@ class Engine:
         return instance
 
     @staticmethod
-    def _join_hierarchical(parent_hier: str | None, raw: str | None):
+    def _join_hierarchical(parent_hier: str | None, raw: str | None,
+                           separator: str = "."):
         if parent_hier and raw is None:
             return parent_hier
         if parent_hier is None:
             return raw
-        return f"{parent_hier}.{raw}"
+        return f"{parent_hier}{separator}{raw}"
 
     def _render(self):
         for entry in self.plan:
@@ -1664,6 +1673,7 @@ class Engine:
             bindings = {
                 "n": entry.raw_value,
                 "pn": entry.parent_hier,
+                "h": entry.hierarchical,
                 "parent": (
                     entry.carrier_entry.global_
                     if entry.carrier_entry is not None else None
