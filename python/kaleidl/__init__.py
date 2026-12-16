@@ -943,22 +943,28 @@ def _check_catalog(entry_references: list, messages: dict) -> None:
     visit(entry_references)
 
 
-def resolve_message(value: str, bindings: dict) -> str:
-    import os
+def _ensure_cldr_data() -> None:
+    """Point the rhoella engine at the sealed rhoella-cldr data package.
 
+    Both backends resolve CLDR plural tables through RHOELLA_CLDR_DATA:
+    the pure path's rhoella call reads it, and the native Rust core
+    (the PyO3 delegation) reads the same variable. Hand the
+    rhoella-cldr package's resolved path over when the environment has
+    not pointed it anywhere — the loader caches its first resolution.
+    """
+    if os.environ.get("RHOELLA_CLDR_DATA"):
+        return
+    try:
+        from rhoella_cldr import PATH
+    except ImportError:
+        return
+    os.environ["RHOELLA_CLDR_DATA"] = str(PATH)
+
+
+def resolve_message(value: str, bindings: dict) -> str:
     import rhoella
 
-    # The rhoella-cldr package's sealed data feeds the CLDR plural
-    # tables: hand its resolved path to the core when the environment
-    # hasn't pointed it anywhere (the loader caches its first
-    # resolution).
-    if not os.environ.get("RHOELLA_CLDR_DATA"):
-        try:
-            from rhoella_cldr import PATH
-
-            os.environ["RHOELLA_CLDR_DATA"] = str(PATH)
-        except ImportError:
-            pass
+    _ensure_cldr_data()
     locale = (bindings.get("labels") or {}).get("_locale") or "en"
     source = _catalog_source(bindings.get("labels"), value)
     parsed = rhoella.parse(source)
@@ -1421,6 +1427,7 @@ class Engine:
         raises its own canonical errors."""
         if not self._native_shaped(root):
             return False
+        _ensure_cldr_data()
         try:
             native_map = _native.label(
                 _profile_to_native(self.resolved.profile),
