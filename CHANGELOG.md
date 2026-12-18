@@ -6,6 +6,10 @@ This project does not tag releases; versions are anchored on the version-bump co
 
 ## [Unreleased]
 
+- Added: the sealed LML grammar allows whitespace and comments around
+  the `ref:` reference tokens (`ref : (Name)`), matching the pure-Ruby
+  parser; the artifact is re-vendored from parsanol/grammars
+  (`sha256:7d625758c84aee2c7357db189153961b60463e6bbb96d52124f1c88cf4883120`).
 - Added: the sealed LML grammar accepts integer array items
   (`values = [1, -2]`), matching the pure-Ruby parser; the artifact is
   re-vendored from parsanol/grammars
@@ -62,6 +66,8 @@ This project does not tag releases; versions are anchored on the version-bump co
   LML grammar with definition-only attribute shorthand).
 - Changed: the engine core is re-pinned to kaleidl-rs 12600bd (the
   LML grammar accepting integer array items).
+- Changed: the engine core is re-pinned to kaleidl-rs 958b253 (the
+  LML grammar allowing whitespace and comments around `ref:` tokens).
 
 ## [0.1.18] - 2026-12-15
 
