@@ -8,7 +8,7 @@ version = "0.1.21"
 description = "MN 112 labeling engine (Python port of kaleidl)"
 license = { text = "MIT" }
 requires-python = ">=3.10"
-dependencies = ["PyYAML>=6", "parsanol~=1.5.34", "rhoella>=0.3",
+dependencies = ["PyYAML>=6", "parsanol~=1.8.18.0", "rhoella>=0.3",
   "rhoella-cldr>=0.2"]
 
 [tool.maturin]

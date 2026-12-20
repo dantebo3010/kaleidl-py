@@ -1151,17 +1151,18 @@ class LmlError(KaleidlError):
 
 
 # LML (LutaML) profile loading — the textual MN 112 realization —
-# through the sealed parsanol `lml` grammar artifact.
+# through the sealed parsanol `ladl` grammar artifact.
 #
-# Provenance: parsanol/grammars grammars/lml.parg, artifact
-# sha256:7d625758c84aee2c7357db189153961b60463e6bbb96d52124f1c88cf4883120,
-# compiled with parsanol 1.5.26. The registry's corpus freezes the
+# Provenance: parsanol/grammars grammars/ladl.parg (the `ladl` flavor,
+# the MN 112 LADL labeling-profile realization), artifact
+# sha256:96883b51d784aafc914a7cc1cfe0e5635382946a8ad27c972eb4370e5cb1d479,
+# compiled with parsanol 1.8.18.2. The registry's corpus freezes the
 # kaleidl golden fixtures. Re-vendor the artifact from parsanol/grammars
 # when its seal changes — never hand-edit it here. The seal is a
 # raw-byte digest, so the artifact travels as a vendored data file and
 # PargArtifact re-verifies it on every load.
 LML_ARTIFACT_CHECKSUM = (
-    "sha256:7d625758c84aee2c7357db189153961b60463e6bbb96d52124f1c88cf4883120"
+    "sha256:96883b51d784aafc914a7cc1cfe0e5635382946a8ad27c972eb4370e5cb1d479"
 )
 
 
@@ -1216,11 +1217,21 @@ def _map_value(node):
     if "ref" in node:
         return {"ref": _span(node["ref"], "symbol")}
     if "prose" in node:
-        # Free text inside braces: trim the braces and their padding.
-        raw = _span(node, "prose")
+        # Free text inside braces. The `ladl` artifact captures the body as
+        # `definition_text` inside the `prose` node; the older `lml` seal
+        # carried the braced span in `prose` itself — accept both.
+        prose = node["prose"]
+        if isinstance(prose, dict) and "value" in prose:
+            raw = _span(node, "prose")
+        else:
+            raw = ((prose or {}).get("definition_text") or {}).get("value", "")
         return re.sub(r"[}\s]+$", "", re.sub(r"^[{ \n\r\t]+", "", raw))
     if "array" in node:
-        return [_map_value(item) for item in _items(node["array"])]
+        return [
+            _map_value(item)
+            for item in _items(node["array"])
+            if not (isinstance(item, dict) and "comment_line" in item)
+        ]
     if "block" in node:
         # Inline block: a nested attribute object.
         out = {}
@@ -1240,6 +1251,10 @@ def profile_from_lml_tree(tree) -> Profile:
     for node in _items(tree):
         inst = node.get("instance") if isinstance(node, dict) else None
         if not inst:
+            # Comments are captured by the `ladl` artifact wherever `sp`
+            # appears; skip them at the instance spine.
+            if isinstance(node, dict) and "comment_line" in node:
+                continue
             raise LmlError("LML parse tree: expected an instance node")
         # The quoted-name header form (Type "Name") captures the name
         # with its quotes; normalize to the bare identifier.
