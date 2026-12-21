@@ -7,9 +7,29 @@ name = "kaleidl"
 version = "0.1.22"
 description = "MN 112 labeling engine (Python port of kaleidl)"
 license = { text = "MIT" }
+keywords = ["mn-112", "ladl", "labeling", "numbering", "cross-reference", "standards", "document"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Rust",
+  "Topic :: Text Processing",
+]
 requires-python = ">=3.10"
 dependencies = ["PyYAML>=6", "parsanol~=1.8.18.0", "rhoella>=0.3",
   "rhoella-cldr>=0.2"]
+
+[project.urls]
+Homepage = "https://www.kaleidl.org"
+Documentation = "https://www.kaleidl.org/guide"
+Source = "https://github.com/kaleidl/kaleidl-py"
+Changelog = "https://github.com/kaleidl/kaleidl-py/blob/main/CHANGELOG.md"
+Issues = "https://github.com/kaleidl/kaleidl-py/issues"
 
 [tool.maturin]
 python-source = "python"

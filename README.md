@@ -1,5 +1,9 @@
 # kaleidl (Python)
 
+[![ci](https://github.com/kaleidl/kaleidl-py/actions/workflows/ci.yml/badge.svg)](https://github.com/kaleidl/kaleidl-py/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/kaleidl)](https://pypi.org/project/kaleidl/)
+[![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Kaleidl computes every clause, annex, figure, table, note and list label
 of your document from one declarative profile: describe once how your
 document family counts, walk your content tree through the engine, and
@@ -52,6 +56,8 @@ labels["general"].value     # "1.1"
 `value` is the label on the element; `reference` is how other elements
 cite it. Nested sections chain through their parents (`1.1`, `A.1.2`, …),
 and the label words switch language with a dictionary you pass to `Engine`.
+
+A runnable quickstart lives in [`examples/quickstart.py`](examples/quickstart.py).
 
 The same worked documents are run against every runtime on every change —
 the labels are identical across platforms.
