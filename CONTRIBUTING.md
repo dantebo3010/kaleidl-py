@@ -41,6 +41,15 @@ one way: the core's bins generate and verify the maps, the testsuite
 publishes the snapshot, this repository vendors it. See the
 [testsuite README](https://github.com/kaleidl/kaleidl-testsuite#sync).
 
+## Releases
+
+The fleet shares one version number across the core crate and the
+runtimes; the maintainer sets the number and bumps `pyproject.toml` in a
+PR together with the changelog entry. Publishing goes through the
+`release` workflow (`workflow_dispatch`), which builds the wheels and
+sdist and publishes the project version to PyPI via Trusted Publishing.
+Never publish by hand and never pick a version number unasked.
+
 ## Docs
 
 The guide and the playground live on
