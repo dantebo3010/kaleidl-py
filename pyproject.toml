@@ -21,7 +21,7 @@ classifiers = [
   "Topic :: Text Processing",
 ]
 requires-python = ">=3.10"
-dependencies = ["PyYAML>=6", "parsanol~=1.8.18.0", "rhoella>=0.3",
+dependencies = ["PyYAML>=6", "parsanol~=1.8.19.1", "rhoella>=0.3",
   "rhoella-cldr>=0.2"]
 
 [project.urls]

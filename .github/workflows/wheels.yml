@@ -19,12 +19,9 @@ name: wheels
 # requires-python floor), so each platform yields ONE wheel covering the
 # whole supported CPython range (3.10+).
 #
-# The smoke matrix covers every platform with a hosted runner. The musl
-# leg runs inside Alpine and covers aarch64 only: parsanol, a required
-# dependency, ships no musllinux x86_64 or i686 wheels (and no sdist), so
-# kaleidl cannot be pip-installed there until it does. The musllinux
-# x86_64 / i686 and the manylinux armv7l / i686 wheels are built and
-# published; they become installable when parsanol covers those tags.
+# The smoke matrix covers every platform with a hosted runner; the musl
+# legs run inside Alpine (x86_64 and aarch64). The manylinux armv7l /
+# i686 and musllinux i686 wheels have no hosted runner to smoke them on.
 
 on:
   workflow_dispatch:
@@ -192,6 +189,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { name: musllinux-x86_64, runner: ubuntu-22.04, artifact: wheels-musllinux-x86_64 }
           - { name: musllinux-aarch64, runner: ubuntu-22.04-arm, artifact: wheels-musllinux-aarch64 }
     steps:
       - uses: actions/checkout@v7
