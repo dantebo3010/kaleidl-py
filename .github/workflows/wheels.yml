@@ -20,8 +20,9 @@ name: wheels
 # whole supported CPython range (3.10+).
 #
 # The smoke matrix covers every platform with a hosted runner; the musl
-# legs run inside Alpine (x86_64 and aarch64). The manylinux armv7l /
-# i686 and musllinux i686 wheels have no hosted runner to smoke them on.
+# legs run inside Alpine (x86_64 and aarch64). The 32-bit wheels
+# (manylinux armv7l / i686 and musllinux armv7l / i686) are smoked under
+# QEMU in the smoke-qemu job.
 
 on:
   workflow_dispatch:
@@ -207,3 +208,47 @@ jobs:
             python3 -c "import kaleidl._native" &&
             python3 -m pytest kaleidl-py/tests
           '
+
+  smoke-qemu:
+    name: Smoke (${{ matrix.name }})
+    needs: [linux, macos, windows]
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: manylinux-i686, artifact: wheels-manylinux-i686, platform: linux/386, image: i386/python:3.12, flavor: python }
+          - { name: manylinux-armv7l, artifact: wheels-manylinux-armv7l, platform: linux/arm/v7, image: arm32v7/python:3.12, flavor: python }
+          - { name: musllinux-i686, artifact: wheels-musllinux-i686, platform: linux/386, image: alpine:3.20, flavor: alpine }
+          - { name: musllinux-armv7l, artifact: wheels-musllinux-armv7l, platform: linux/arm/v7, image: alpine:3.20, flavor: alpine }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: kaleidl-py
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist
+      - name: Install and test inside ${{ matrix.image }}
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          IMAGE: ${{ matrix.image }}
+          FLAVOR: ${{ matrix.flavor }}
+        run: |
+          if [ "$FLAVOR" = "alpine" ]; then
+            docker run --rm --platform "$PLATFORM" -v "$GITHUB_WORKSPACE":/io -w /io "$IMAGE" sh -c '
+              apk add -q python3 py3-pip build-base python3-dev &&
+              PIP_BREAK_SYSTEM_PACKAGES=1 pip3 install -q dist/*.whl pytest &&
+              python3 -c "import kaleidl._native" &&
+              python3 -m pytest kaleidl-py/tests
+            '
+          else
+            docker run --rm --platform "$PLATFORM" -v "$GITHUB_WORKSPACE":/io -w /io "$IMAGE" sh -c '
+              python -m pip install -q dist/*.whl pytest &&
+              python -c "import kaleidl._native" &&
+              python -m pytest kaleidl-py/tests
+            '
+          fi
