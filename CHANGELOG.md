@@ -4,6 +4,18 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project does not tag releases; versions are anchored on the version-bump commits.
 
+## [0.1.24] - 2026-12-22
+
+- Changed: the `parsanol` requirement is raised from `~=1.8.18.0` to
+  `~=1.8.19.1` — parsanol 1.8.19.1 ships the 14-wheel matrix
+  (manylinux2014 x86_64/i686/aarch64/armv7l/ppc64le/s390x,
+  musllinux_1_2 x86_64/i686/aarch64/armv7l, macOS universal2,
+  win32/win_amd64/win_arm64), making the `musllinux_1_2_x86_64`/`i686`
+  and `manylinux2014_armv7l`/`i686` wheels pip-installable and lowering
+  the manylinux floor from glibc 2.35 to 2.17.
+- Added: the `musllinux-x86_64` Alpine smoke leg in `wheels.yml`,
+  alongside `musllinux-aarch64`.
+
 ## [0.1.23] - 2026-12-22
 
 - Version aligned to the fleet-wide 0.1.23 line (no functional change;
