@@ -1,0 +1,211 @@
+name: wheels
+
+# Builds the release wheels for the supported platforms, uploads them as
+# workflow artifacts, and smoke-tests every installable one by replaying
+# the test suite through the INSTALLED wheel (not the source tree).
+# Publishing to PyPI is a separate step: release.yml calls this workflow
+# and gates the publish job on it.
+#
+# The platform matrix follows semalume-py's shape:
+#
+# - Linux manylinux2014 (glibc 2.17): x86_64, i686, aarch64, armv7l,
+#   ppc64le, s390x — rust-cross containers.
+# - Linux musllinux_1_2: x86_64, i686, aarch64, armv7l —
+#   rust-musl-cross containers.
+# - macOS universal2 (x86_64 + arm64 in one wheel).
+# - Windows MSVC: win_amd64, win32 (x86), win_arm64 (windows-11-arm).
+#
+# The PyO3 extension is built with abi3 (`abi3-py310`, the
+# requires-python floor), so each platform yields ONE wheel covering the
+# whole supported CPython range (3.10+).
+#
+# The smoke matrix covers every platform with a hosted runner. The musl
+# leg runs inside Alpine and covers aarch64 only: parsanol, a required
+# dependency, ships no musllinux x86_64 or i686 wheels (and no sdist), so
+# kaleidl cannot be pip-installed there until it does. The musllinux
+# x86_64 / i686 and the manylinux armv7l / i686 wheels are built and
+# published; they become installable when parsanol covers those tags.
+
+on:
+  workflow_dispatch:
+  workflow_call:
+  pull_request:
+    paths:
+      - ".github/workflows/wheels.yml"
+      - "pyproject.toml"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "src/**"
+      - "python/**"
+      - "tests/**"
+      - "vectors/**"
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # manylinux2014 (glibc 2.17) — rust-cross containers.
+          - { target: x86_64, manylinux: auto, dist: manylinux-x86_64 }
+          - { target: x86, manylinux: auto, dist: manylinux-i686 }
+          - { target: aarch64, manylinux: auto, dist: manylinux-aarch64 }
+          - { target: armv7, manylinux: auto, dist: manylinux-armv7l }
+          - { target: ppc64le, manylinux: auto, dist: manylinux-ppc64le }
+          - { target: s390x, manylinux: auto, dist: manylinux-s390x }
+          # musllinux_1_2 — rust-musl-cross containers.
+          - { target: x86_64, manylinux: musllinux_1_2, dist: musllinux-x86_64 }
+          - { target: x86, manylinux: musllinux_1_2, dist: musllinux-i686 }
+          - { target: aarch64, manylinux: musllinux_1_2, dist: musllinux-aarch64 }
+          - { target: armv7, manylinux: musllinux_1_2, dist: musllinux-armv7l }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build wheels
+        uses: PyO3/maturin-action@v1
+        with:
+          target: ${{ matrix.target }}
+          args: --release --out dist
+          sccache: "true"
+          manylinux: ${{ matrix.manylinux }}
+      - name: Upload wheels
+        uses: actions/upload-artifact@v4
+        with:
+          name: wheels-${{ matrix.dist }}
+          path: dist
+
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build wheels
+        uses: PyO3/maturin-action@v1
+        with:
+          target: universal2
+          args: --release --out dist
+          sccache: "true"
+      - name: Upload wheels
+        uses: actions/upload-artifact@v4
+        with:
+          name: wheels-macos-universal2
+          path: dist
+
+  windows:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2022, target: x64, python_arch: x64, dist: win-amd64 }
+          - { os: windows-2022, target: x86, python_arch: x86, dist: win-x86 }
+          - { os: windows-11-arm, target: aarch64, python_arch: arm64, dist: win-arm64 }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: ${{ matrix.python_arch }}
+      - name: Build wheels
+        uses: PyO3/maturin-action@v1
+        with:
+          target: ${{ matrix.target }}
+          args: --release --out dist
+          sccache: "true"
+      - name: Upload wheels
+        uses: actions/upload-artifact@v4
+        with:
+          name: wheels-${{ matrix.dist }}
+          path: dist
+
+  sdist:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build sdist
+        uses: PyO3/maturin-action@v1
+        with:
+          command: sdist
+          args: --out dist
+      - name: Upload sdist
+        uses: actions/upload-artifact@v4
+        with:
+          name: wheels-sdist
+          path: dist
+
+  smoke:
+    name: Smoke (${{ matrix.name }})
+    needs: [linux, macos, windows]
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: manylinux-x86_64, runner: ubuntu-22.04, artifact: wheels-manylinux-x86_64, arch: host }
+          - { name: manylinux-aarch64, runner: ubuntu-22.04-arm, artifact: wheels-manylinux-aarch64, arch: host }
+          - { name: macos-arm64, runner: macos-15, artifact: wheels-macos-universal2, arch: host }
+          - { name: macos-x86_64, runner: macos-15-intel, artifact: wheels-macos-universal2, arch: host }
+          - { name: windows-x64, runner: windows-2022, artifact: wheels-win-amd64, arch: x64 }
+          - { name: windows-arm64, runner: windows-11-arm, artifact: wheels-win-arm64, arch: arm64 }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: kaleidl-py
+      - uses: actions/setup-python@v5
+        if: matrix.arch == 'host'
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-python@v5
+        if: matrix.arch != 'host'
+        with:
+          python-version: "3.12"
+          architecture: ${{ matrix.arch }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist
+      - name: Install the wheel
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pytest dist/*.whl
+      - name: The extension under test is the installed native wheel
+        run: python -c "import kaleidl, kaleidl._native; print(kaleidl.__file__)"
+      - name: Replay the suite through the installed wheel
+        run: python -m pytest kaleidl-py/tests
+
+  smoke-musl:
+    name: Smoke (${{ matrix.name }})
+    needs: [linux, macos, windows]
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: musllinux-aarch64, runner: ubuntu-22.04-arm, artifact: wheels-musllinux-aarch64 }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: kaleidl-py
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist
+      - name: Install and test inside Alpine
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE":/io -w /io alpine:3.20 sh -c '
+            apk add -q python3 py3-pip &&
+            PIP_BREAK_SYSTEM_PACKAGES=1 pip3 install -q dist/*.whl pytest &&
+            python3 -c "import kaleidl._native" &&
+            python3 -m pytest kaleidl-py/tests
+          '
