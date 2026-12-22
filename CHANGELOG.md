@@ -4,6 +4,13 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project does not tag releases; versions are anchored on the version-bump commits.
 
+## [0.1.25] - 2026-12-22
+
+- Added: QEMU smoke legs for the 32-bit wheels (`manylinux2014_i686`,
+  `manylinux2014_armv7l`, `musllinux_1_2_i686`, `musllinux_1_2_armv7l`)
+  in the reusable `wheels` workflow. Version aligned to the fleet-wide
+  0.1.25 line (no functional change).
+
 ## [0.1.24] - 2026-12-22
 
 - Changed: the `parsanol` requirement is raised from `~=1.8.18.0` to
