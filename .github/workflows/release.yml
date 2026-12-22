@@ -6,14 +6,23 @@ name: release
 # publisher (a pending publisher covers the first publish of a new
 # project). Versions are bumped by maintainers before dispatching.
 #
-# The build matrix covers linux x86_64 + aarch64, macOS x86_64 +
-# aarch64 and Windows x64. The PyO3 extension is built with abi3
-# (`abi3-py310`, the requires-python floor), so each platform yields
-# ONE wheel covering the whole supported CPython range (3.10+); the
-# sdist is built once on linux and rebuilds the crate from source (the
-# pinned kaleidl-rs rev in Cargo.toml) on install. Each leg uploads a
-# named artifact; the final publish job downloads the set and ships it
-# in one Trusted-Publishing submission.
+# The build matrix follows semalume-py's shape: native runners where
+# they exist and maturin-action's pinned containers for the Linux legs.
+#
+# - Linux manylinux2014 (glibc 2.17): x86_64, i686, aarch64, armv7l,
+#   ppc64le, s390x — rust-cross containers.
+# - Linux musllinux_1_2: x86_64, i686, aarch64, armv7l —
+#   rust-musl-cross containers.
+# - macOS universal2 (x86_64 + arm64 in one wheel).
+# - Windows MSVC: win_amd64, win32 (x86), win_arm64 (windows-11-arm).
+#
+# The PyO3 extension is built with abi3 (`abi3-py310`, the
+# requires-python floor), so each platform yields ONE wheel covering the
+# whole supported CPython range (3.10+); the sdist is built once on linux
+# and rebuilds the crate from source (the pinned kaleidl-rs rev in
+# Cargo.toml) on install. Each leg uploads a named artifact; the final
+# publish job downloads the set and ships it in one Trusted-Publishing
+# submission.
 
 on:
   workflow_dispatch:
@@ -22,10 +31,23 @@ permissions: {}
 
 jobs:
   linux:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     strategy:
+      fail-fast: false
       matrix:
-        target: [x86_64, aarch64]
+        include:
+          # manylinux2014 (glibc 2.17) — rust-cross containers.
+          - { target: x86_64, manylinux: auto, dist: manylinux-x86_64 }
+          - { target: x86, manylinux: auto, dist: manylinux-i686 }
+          - { target: aarch64, manylinux: auto, dist: manylinux-aarch64 }
+          - { target: armv7, manylinux: auto, dist: manylinux-armv7l }
+          - { target: ppc64le, manylinux: auto, dist: manylinux-ppc64le }
+          - { target: s390x, manylinux: auto, dist: manylinux-s390x }
+          # musllinux_1_2 — rust-musl-cross containers.
+          - { target: x86_64, manylinux: musllinux_1_2, dist: musllinux-x86_64 }
+          - { target: x86, manylinux: musllinux_1_2, dist: musllinux-i686 }
+          - { target: aarch64, manylinux: musllinux_1_2, dist: musllinux-aarch64 }
+          - { target: armv7, manylinux: musllinux_1_2, dist: musllinux-armv7l }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v5
@@ -37,18 +59,15 @@ jobs:
           target: ${{ matrix.target }}
           args: --release --out dist
           sccache: "true"
-          manylinux: auto
+          manylinux: ${{ matrix.manylinux }}
       - name: Upload wheels
         uses: actions/upload-artifact@v4
         with:
-          name: wheels-linux-${{ matrix.target }}
+          name: wheels-${{ matrix.dist }}
           path: dist
 
   macos:
-    runs-on: macos-latest
-    strategy:
-      matrix:
-        target: [x86_64, aarch64]
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v5
@@ -57,25 +76,30 @@ jobs:
       - name: Build wheels
         uses: PyO3/maturin-action@v1
         with:
-          target: ${{ matrix.target }}
+          target: universal2
           args: --release --out dist
           sccache: "true"
       - name: Upload wheels
         uses: actions/upload-artifact@v4
         with:
-          name: wheels-macos-${{ matrix.target }}
+          name: wheels-macos-universal2
           path: dist
 
   windows:
-    runs-on: windows-latest
+    runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
-        target: [x64]
+        include:
+          - { os: windows-2022, target: x64, python_arch: x64, dist: win-amd64 }
+          - { os: windows-2022, target: x86, python_arch: x86, dist: win-x86 }
+          - { os: windows-11-arm, target: aarch64, python_arch: arm64, dist: win-arm64 }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          architecture: ${{ matrix.python_arch }}
       - name: Build wheels
         uses: PyO3/maturin-action@v1
         with:
@@ -85,7 +109,7 @@ jobs:
       - name: Upload wheels
         uses: actions/upload-artifact@v4
         with:
-          name: wheels-windows-${{ matrix.target }}
+          name: wheels-${{ matrix.dist }}
           path: dist
 
   sdist:
@@ -106,6 +130,7 @@ jobs:
   publish:
     name: Publish to PyPI
     needs: [linux, macos, windows, sdist]
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       id-token: write
