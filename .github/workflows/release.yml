@@ -147,3 +147,6 @@ jobs:
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: dist
+          # A re-run or a matrix backfill of an already-published version
+          # skips files PyPI already has and uploads the new wheels.
+          skip-existing: true
