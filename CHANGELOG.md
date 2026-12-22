@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project does not tag releases; versions are anchored on the version-bump commits.
 
+## [0.1.23] - 2026-12-22
+
+- Version aligned to the fleet-wide 0.1.23 line (no functional change;
+  the LML profile serializer shipped in the TypeScript port and the Ruby
+  reference).
+
 ## [0.1.22] - 2026-12-20
 
 - Changed: the sealed LML grammar artifact is re-vendored from the
