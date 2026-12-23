@@ -13,6 +13,13 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   # TESTSUITE_REF pins the published snapshot (kaleidl/kaleidl-testsuite
   # v0.1.9, the isa-syntax conformance profile).
@@ -47,7 +54,7 @@ jobs:
         run: diff -r vectors kaleidl-testsuite/vectors
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
       - uses: dtolnay/rust-toolchain@stable
       # pip install . builds the PyO3 extension through maturin, so the
       # suite below exercises the NATIVE path: the delegation is live.
